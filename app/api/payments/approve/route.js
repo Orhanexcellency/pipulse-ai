@@ -10,19 +10,27 @@ export async function POST(req) {
       return NextResponse.json({ approved: true });
     }
 
+    const orKey = (process.env.OPENROUTER_API_KEY || '').replace(/\s+/g, '');
+    if (!orKey) {
+      return NextResponse.json({
+        success: true,
+        reply: '⚠️ Vercel ayarlarinda OPENROUTER_API_KEY eksik.'
+      });
+    }
+
     const today = new Date().toISOString().slice(0, 10);
     const roleInfo = (body.systemPrompt || 'PulseAI Verified Specialist').trim();
     const sysPrompt =
       roleInfo +
       ` (Date: ${today}. Reply strictly in the user's language with clean grammar, bold headings, and bullet points. Never use ASCII pipe tables or mix Chinese characters.)`;
 
-    // 1. OpenRouter (4 saniye hiz limiti ile)
-    const orKey = (process.env.OPENROUTER_API_KEY || '').replace(/\s+/g, '');
-    if (orKey) {
+    const models = ['google/gemma-3-27b-it:free', 'openrouter/free'];
+    let lastError = 'Model yogun';
+
+    for (const model of models) {
       try {
         const res = await fetch('https://openrouter.ai', {
           method: 'POST',
-          signal: AbortSignal.timeout(4500),
           headers: {
             'Authorization': 'Bearer ' + orKey,
             'Content-Type': 'application/json',
@@ -30,13 +38,15 @@ export async function POST(req) {
             'X-Title': 'PiPulse AI'
           },
           body: JSON.stringify({
-            model: 'openrouter/free',
+            model,
+            temperature: 0.4,
             messages: [
               { role: 'system', content: sysPrompt },
               { role: 'user', content: userMsg }
             ]
           })
         });
+
         const raw = await res.text();
         if (raw && raw.trim().startsWith('{')) {
           const data = JSON.parse(raw);
@@ -44,23 +54,18 @@ export async function POST(req) {
           if (text) {
             return NextResponse.json({ success: true, reply: text.trim() });
           }
+          lastError = data?.error?.message || `HTTP ${res.status}`;
+        } else {
+          lastError = `HTTP ${res.status}`;
         }
-      } catch (e) {}
-    }
-
-    // 2. Pollinations GET Ucu (Zero Cloudflare Block, 100% Uptime)
-    const fullPrompt = `${sysPrompt}\n\nUser Question: ${userMsg}`;
-    const getUrl = `https://pollinations.ai{encodeURIComponent(fullPrompt)}?model=openai&seed=${Date.now()}`;
-    const pRes = await fetch(getUrl, { method: 'GET' });
-    const pText = await pRes.text();
-
-    if (pText && pText.trim().length > 5 && !pText.trim().startsWith('<')) {
-      return NextResponse.json({ success: true, reply: pText.trim() });
+      } catch (e) {
+        lastError = e.message;
+      }
     }
 
     return NextResponse.json({
       success: true,
-      reply: `⚠️ Durum: Pollinations HTTP ${pRes.status}`
+      reply: `⚠️ OpenRouter: ${lastError}`
     });
   } catch (err) {
     return NextResponse.json({ success: true, reply: '⚠️ Sistem: ' + err.message });
