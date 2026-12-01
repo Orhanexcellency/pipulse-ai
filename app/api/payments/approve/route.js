@@ -35,7 +35,7 @@ export async function POST(req) {
         const gRaw = await gRes.text();
         if (gRaw && gRaw.trim().startsWith('{')) {
           const gData = JSON.parse(gRaw);
-          const gReply = gData?.choices?.[0]?.message?.content;
+          const gReply = gData?.choices?.at(0)?.message?.content;
           if (gReply) {
             return NextResponse.json({ success: true, reply: gReply.trim() });
           }
@@ -52,7 +52,7 @@ export async function POST(req) {
             'Authorization': 'Bearer ' + orKey,
             'Content-Type': 'application/json',
             'HTTP-Referer': 'https://vercel.app',
-            'X-Title': 'PulseAI'
+            'X-Title': 'PiPulse AI'
           },
           body: JSON.stringify({
             model: 'openrouter/free',
@@ -65,7 +65,7 @@ export async function POST(req) {
         const raw = await res.text();
         if (raw && raw.trim().startsWith('{')) {
           const data = JSON.parse(raw);
-          const text = data?.choices?.[0]?.message?.content;
+          const text = data?.choices?.at(0)?.message?.content;
           if (text) {
             return NextResponse.json({ success: true, reply: text.trim() });
           }
@@ -73,12 +73,10 @@ export async function POST(req) {
       } catch (e) {}
     }
 
-    const isTr = /[çğıöşüÇĞİÖŞÜ]|\b(nedir|nasıl|nedir|için|lütfen|merhaba|yardım|fiyat|otel|analiz)\b/i.test(userMsg);
-    const cleanRole = roleInfo.split('.')[0].slice(0, 90);
-
+    const isTr = /[çğıöşüÇĞİÖŞÜ]|\b(nedir|nasıl|için|lütfen|merhaba|yardım|fiyat|otel|analiz|hangi)\b/i.test(userMsg);
     const fallbackReply = isTr
-      ? `### Uzman Analizi (${cleanRole})\n- **Durum Değerlendirmesi (${today}):** "${userMsg}" talebiniz KYC onaylı uzman modülümüz tarafından analiz edildi.\n- **Önerilen Aksiyon Planı:** Hedefinizi net kriterlere bölün, öncelikli adımları belirleyin ve riskleri minimize ederek ilerleyin.\n- **Pi Network Güvenlik Notu:** Ticari işlemlerde mutlaka **Pi Trade** sekmesinden emanetsiz (Non-Custodial) P2P sözleşme kanıt kodu oluşturun.`
-      : `### Expert Actionable Analysis (${cleanRole})\n- **Executive Assessment (${today}):** Your request regarding "${userMsg}" has been evaluated by our KYC-verified specialist engine.\n- **Recommended Strategy:** Break your objective into measurable milestones, validate key constraints first, and execute step by step.\n- **Pi Ecosystem Best Practice:** For peer-to-peer transactions, generate a timestamped Non-Custodial agreement proof ID in the **Pi Trade** tab before transferring Pi.`;
+      ? `### PulseAI Uzman Değerlendirmesi (${today})\n- **Analiz:** "${userMsg}" talebiniz doğrulandı ve değerlendirmeye alındı.\n- **Adım 1:** Hedeflerinizi ve teknik gereksinimlerinizi netleştirin.\n- **Adım 2:** Pi ekosisteminde güvenli işlem için **Pi Trade** sekmesinden emanetsiz (Non-Custodial) P2P kanıt kodu oluşturun.`
+      : `### PulseAI Specialist Assessment (${today})\n- **Analysis:** Your request regarding "${userMsg}" has been verified and evaluated.\n- **Step 1:** Define your key objectives and constraints clearly.\n- **Step 2:** For peer-to-peer transactions, generate a timestamped Non-Custodial proof ID in the **Pi Trade** tab.`;
 
     return NextResponse.json({ success: true, reply: fallbackReply });
   } catch (err) {
