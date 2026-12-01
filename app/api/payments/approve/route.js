@@ -24,42 +24,50 @@ export async function POST(req) {
       roleInfo +
       ` (Date: ${today}. Reply strictly in the user's language with clean grammar, bold headings, and bullet points. Never use ASCII pipe tables or mix Chinese characters.)`;
 
-    const res = await fetch('https://openrouter.ai', {
-      method: 'POST',
-      headers: {
-        'Authorization': 'Bearer ' + orKey,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://vercel.app',
-        'X-Title': 'PiPulse AI'
-      },
-      body: JSON.stringify({
-        model: 'openrouter/free',
-        messages: [
-          { role: 'system', content: sysPrompt },
-          { role: 'user', content: userMsg }
-        ]
-      })
-    });
+    const models = [
+      'google/gemma-3-12b-it:free',
+      'meta-llama/llama-3.2-3b-instruct:free',
+      'openrouter/free'
+    ];
 
-    const raw = await res.text();
-    const firstBrace = raw.indexOf('{');
-    const lastBrace = raw.lastIndexOf('}');
+    let lastInfo = 'Yanit alinamadi';
 
-    if (firstBrace !== -1 && lastBrace !== -1) {
-      const jsonStr = raw.slice(firstBrace, lastBrace + 1);
-      const data = JSON.parse(jsonStr);
-      const text = data?.choices?.at(0)?.message?.content;
-      if (text) {
-        return NextResponse.json({ success: true, reply: text.trim() });
-      }
-      if (data?.error?.message) {
-        return NextResponse.json({ success: true, reply: '⚠️ OpenRouter: ' + data.error.message });
+    for (const model of models) {
+      const res = await fetch('https://openrouter.ai', {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + orKey,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'HTTP-Referer': 'https://vercel.app',
+          'X-Title': 'PulseAI'
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: userMsg }
+          ]
+        })
+      });
+
+      const cType = res.headers.get('content-type') || '';
+      if (cType.includes('application/json')) {
+        const data = await res.json();
+        const text = data?.choices?.at(0)?.message?.content;
+        if (text) {
+          return NextResponse.json({ success: true, reply: text.trim() });
+        }
+        lastInfo = `${model} -> ${data?.error?.message || res.status}`;
+      } else {
+        const htmlSnippet = (await res.text()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+        lastInfo = `HTML (${res.status}): ${htmlSnippet}`;
       }
     }
 
     return NextResponse.json({
       success: true,
-      reply: `⚠️ Ham Yanit (${res.status}): ` + raw.slice(0, 120)
+      reply: `⚠️ ${lastInfo}`
     });
   } catch (err) {
     return NextResponse.json({ success: true, reply: '⚠️ Sistem: ' + err.message });
