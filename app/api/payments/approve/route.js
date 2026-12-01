@@ -23,7 +23,9 @@ export async function POST(req) {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${groqKey}`,
-              'Content-Type': 'application/json'
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'User-Agent': 'Mozilla/5.0 (compatible; PulseAI/1.0)'
             },
             body: JSON.stringify({
               model: m,
@@ -59,6 +61,8 @@ export async function POST(req) {
           headers: {
             'Authorization': `Bearer ${orKey}`,
             'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (compatible; PulseAI/1.0)',
             'HTTP-Referer': 'https://vercel.app',
             'X-Title': 'PiPulse AI'
           },
