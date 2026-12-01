@@ -12,14 +12,18 @@ export async function POST(req) {
       return NextResponse.json({ success: true, reply: '⚠️ OPENROUTER_API_KEY eksik.' });
     }
 
-    const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-    const guardRules = `\n\nCRITICAL QUALITY RULES (Current Date: ${today}):\n1. Reply strictly in the exact language of the user's message with flawless grammar and natural phrasing.\n2. NEVER mix Chinese, Japanese, or unrelated characters into non-Chinese responses.\n3. NEVER draw ASCII/Markdown pipe tables (| col |). Use clean bold headings (###) and crisp bullet points (-) instead.\n4. Give concrete, structured, high-value answers. If real-time live web prices are needed, clearly note the latest estimated range for ${today}.`;
+    const today = new Date().toISOString().slice(0, 10);
+    const guardRules = `\n\nSTRICT RULES (Today: ${today}):\n1. Always reply in the exact same language as the user's message with clean, natural grammar.\n2. Never insert random Chinese or unrelated characters into non-Chinese replies.\n3. Never draw ASCII/Markdown pipe tables (| col |). Use bold headings (###) and clean bullet points (-) instead.`;
 
     const sysPrompt = (body.systemPrompt || 'You are a helpful AI specialist on PulseAI.') + guardRules;
     const apiUrl = 'https://openrouter.ai';
-    const models = ['google/gemma-3-27b-it:free', 'meta-llama/llama-3.3-70b-instruct:free', 'openrouter/free'];
+    const models = [
+      'google/gemma-3-27b-it:free',
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'openrouter/free'
+    ];
 
-    let lastErr = 'Yanit alinamadi';
+    let lastErr = 'Model busy';
     for (const model of models) {
       try {
         const res = await fetch(apiUrl, {
@@ -40,19 +44,26 @@ export async function POST(req) {
           })
         });
 
-        const data = await res.json();
-        const rawText = data?.choices?.at(0)?.message?.content;
+        const rawBody = await res.text();
+        if (!rawBody || rawBody.trim().startsWith('<')) {
+          lastErr = `Model ${model} returned HTML (${res.status})`;
+          continue;
+        }
+
+        const data = JSON.parse(rawBody);
+        const rawText = data?.choices?.[0]?.message?.content;
         if (rawText) {
-          const cleanText = /[\u4e00-\u9fff]/.test(body.message) ? rawText : rawText.replace(/[\u4e00-\u9fff]+/g, '');
+          const isUserZh = /[\u4e00-\u9fff]/.test(body.message);
+          const cleanText = isUserZh ? rawText : rawText.replace(/[\u4e00-\u9fff]+/g, '');
           return NextResponse.json({ success: true, reply: cleanText.trim() });
         }
-        lastErr = `OpenRouter (${res.status}): ${data?.error?.message || 'Model busy'}`;
+        lastErr = data?.error?.message || `Status ${res.status}`;
       } catch (e) {
         lastErr = e.message;
       }
     }
 
-    return NextResponse.json({ success: true, reply: `⚠️ ${lastErr}` });
+    return NextResponse.json({ success: true, reply: `⚠️ Lütfen tekrar deneyin (${lastErr})` });
   } catch (err) {
     return NextResponse.json({ success: true, reply: '⚠️ Sistem: ' + err.message });
   }
