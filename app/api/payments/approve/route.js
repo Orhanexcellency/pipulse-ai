@@ -17,7 +17,22 @@ export async function POST(req) {
       ` (Date: ${today}. Reply strictly in the user's language with clean grammar, bold headings, and bullet points. Never use ASCII pipe tables or mix Chinese characters.)`;
 
     const hfToken = (process.env.HF_TOKEN || '').replace(/\s+/g, '');
-    if (hfToken) {
+    if (!hfToken) {
+      return NextResponse.json({
+        success: true,
+        reply: '⚠️ Vercel ayarlarinda HF_TOKEN bulunamadi.'
+      });
+    }
+
+    const hfModels = [
+      'meta-llama/Llama-3.1-8B-Instruct',
+      'Qwen/Qwen2.5-7B-Instruct',
+      'HuggingFaceH4/zephyr-7b-beta'
+    ];
+
+    let lastStatus = 'Busy';
+
+    for (const model of hfModels) {
       const hfRes = await fetch('https://huggingface.co', {
         method: 'POST',
         headers: {
@@ -25,7 +40,7 @@ export async function POST(req) {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          model: 'Qwen/Qwen2.5-72B-Instruct',
+          model,
           temperature: 0.4,
           max_tokens: 700,
           messages: [
@@ -35,20 +50,22 @@ export async function POST(req) {
         })
       });
 
-      const hfData = await hfRes.json();
-      const hfReply = hfData?.choices?.at(0)?.message?.content;
-      if (hfReply) {
-        return NextResponse.json({ success: true, reply: hfReply.trim() });
+      const raw = await hfRes.text();
+      if (raw && raw.trim().startsWith('{')) {
+        const hfData = JSON.parse(raw);
+        const hfReply = hfData?.choices?.at(0)?.message?.content;
+        if (hfReply) {
+          return NextResponse.json({ success: true, reply: hfReply.trim() });
+        }
+        lastStatus = `${model}: ${hfData?.error?.message || hfData?.error || hfRes.status}`;
+      } else {
+        lastStatus = `${model}: HTTP ${hfRes.status}`;
       }
-      return NextResponse.json({
-        success: true,
-        reply: `⚠️ HF (${hfRes.status}): ${hfData?.error?.message || JSON.stringify(hfData).slice(0, 100)}`
-      });
     }
 
     return NextResponse.json({
       success: true,
-      reply: '⚠️ Vercel ayarlarinda HF_TOKEN bulunamadi (Production isaretli mi kontrol edin).'
+      reply: `⚠️ HuggingFace: ${lastStatus}`
     });
   } catch (err) {
     return NextResponse.json({ success: true, reply: '⚠️ Sistem: ' + err.message });
