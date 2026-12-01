@@ -16,38 +16,13 @@ export async function POST(req) {
       roleInfo +
       ` (Date: ${today}. Reply strictly in the user's language with clean grammar, bold headings, and bullet points. Never use ASCII pipe tables or mix Chinese characters.)`;
 
-    // 1. Google Gemini API (AIza veya AQ anahtari)
-    const geminiKey = (process.env.GEMINI_API_KEY || '').replace(/\s+/g, '');
-    if (geminiKey) {
-      try {
-        const gRes = await fetch(
-          'https://googleapis.com' + encodeURIComponent(geminiKey),
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: sysPrompt }] },
-              contents: [{ role: 'user', parts: [{ text: userMsg }] }]
-            })
-          }
-        );
-        const gRaw = await gRes.text();
-        if (gRaw && gRaw.trim().startsWith('{')) {
-          const gData = JSON.parse(gRaw);
-          const gReply = gData?.candidates?.at(0)?.content?.parts?.at(0)?.text;
-          if (gReply) {
-            return NextResponse.json({ success: true, reply: gReply.trim() });
-          }
-        }
-      } catch (e) {}
-    }
-
-    // 2. OpenRouter API
+    // 1. OpenRouter (4 saniye hiz limiti ile)
     const orKey = (process.env.OPENROUTER_API_KEY || '').replace(/\s+/g, '');
     if (orKey) {
       try {
         const res = await fetch('https://openrouter.ai', {
           method: 'POST',
+          signal: AbortSignal.timeout(4500),
           headers: {
             'Authorization': 'Bearer ' + orKey,
             'Content-Type': 'application/json',
@@ -73,33 +48,19 @@ export async function POST(req) {
       } catch (e) {}
     }
 
-    // 3. Sifir Cloudflare Engelli Ucretsiz AI Motoru (Pollinations OpenAI Uyumlu)
-    const pRes = await fetch('https://pollinations.ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'openai',
-        messages: [
-          { role: 'system', content: sysPrompt },
-          { role: 'user', content: userMsg }
-        ]
-      })
-    });
+    // 2. Pollinations GET Ucu (Zero Cloudflare Block, 100% Uptime)
+    const fullPrompt = `${sysPrompt}\n\nUser Question: ${userMsg}`;
+    const getUrl = `https://pollinations.ai{encodeURIComponent(fullPrompt)}?model=openai&seed=${Date.now()}`;
+    const pRes = await fetch(getUrl, { method: 'GET' });
+    const pText = await pRes.text();
 
-    const pRaw = await pRes.text();
-    if (pRaw && pRaw.trim().startsWith('{')) {
-      const pData = JSON.parse(pRaw);
-      const pReply = pData?.choices?.at(0)?.message?.content;
-      if (pReply) {
-        return NextResponse.json({ success: true, reply: pReply.trim() });
-      }
-    } else if (pRaw && !pRaw.trim().startsWith('<')) {
-      return NextResponse.json({ success: true, reply: pRaw.trim() });
+    if (pText && pText.trim().length > 5 && !pText.trim().startsWith('<')) {
+      return NextResponse.json({ success: true, reply: pText.trim() });
     }
 
     return NextResponse.json({
       success: true,
-      reply: '⚠️ AI servisi su an yogun, lutfen tekrar deneyin.'
+      reply: `⚠️ Durum: Pollinations HTTP ${pRes.status}`
     });
   } catch (err) {
     return NextResponse.json({ success: true, reply: '⚠️ Sistem: ' + err.message });
