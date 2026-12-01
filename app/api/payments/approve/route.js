@@ -9,48 +9,49 @@ export async function POST(req) {
 
     const orKey = (process.env.OPENROUTER_API_KEY || '').trim();
     if (!orKey) {
-      return NextResponse.json({ success: true, reply: '⚠️ OPENROUTER_API_KEY eksik.' });
+      return NextResponse.json({ success: true, reply: 'OPENROUTER_API_KEY missing.' });
     }
 
     const today = new Date().toISOString().slice(0, 10);
-    const guardRules = `\n\nSTRICT RULES (Today: ${today}):\n1. Reply in the exact same language as the user's message with clean, natural grammar.\n2. Never insert random Chinese or unrelated characters into non-Chinese replies.\n3. Never draw ASCII/Markdown pipe tables (| col |). Use bold headings (###) and clean bullet points (-) instead.`;
+    const basePrompt = body.systemPrompt || 'You are a helpful AI specialist on PulseAI.';
+    const finalPrompt = basePrompt + ' [Date: ' + today + '. Reply in the exact language of the user with clean formatting, bold headings, and bullet points. Do not use ASCII pipe tables or mix other languages.]';
 
-    const sysPrompt = (body.systemPrompt || 'You are a helpful AI specialist on PulseAI.') + guardRules;
-    const apiUrl = 'https://openrouter.ai';
-
-    const res = await fetch(apiUrl, {
+    const res = await fetch('https://openrouter.ai', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${orKey}`,
+        'Authorization': 'Bearer ' + orKey,
         'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'User-Agent': 'PulseAI-PiApp/1.0',
         'HTTP-Referer': 'https://vercel.app',
         'X-Title': 'PiPulse AI'
       },
       body: JSON.stringify({
         model: 'openrouter/free',
-        temperature: 0.4,
         messages: [
-          { role: 'system', content: sysPrompt },
+          { role: 'system', content: finalPrompt },
           { role: 'user', content: body.message }
         ]
       })
     });
 
-    const data = await res.json();
-    const rawText = data?.choices?.at(0)?.message?.content;
-    if (rawText) {
-      const isUserZh = /[\u4e00-\u9fff]/.test(body.message);
-      const cleanText = isUserZh ? rawText : rawText.replace(/[\u4e00-\u9fff]+/g, '');
-      return NextResponse.json({ success: true, reply: cleanText.trim() });
+    const raw = await res.text();
+    if (!raw || raw.trim().startsWith('<')) {
+      return NextResponse.json({
+        success: true,
+        reply: 'AI engine is currently refreshing high-demand free capacity. Please tap Send again in 3 seconds.'
+      });
+    }
+
+    const data = JSON.parse(raw);
+    const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (text) {
+      return NextResponse.json({ success: true, reply: text });
     }
 
     return NextResponse.json({
       success: true,
-      reply: `⚠️ OpenRouter (${res.status}): ` + (data?.error?.message || 'Yanit alinamadi')
+      reply: 'OpenRouter (' + res.status + '): ' + ((data && data.error && data.error.message) || 'Please try again')
     });
   } catch (err) {
-    return NextResponse.json({ success: true, reply: '⚠️ Sistem: ' + err.message });
+    return NextResponse.json({ success: true, reply: 'Notice: ' + err.message });
   }
 }
