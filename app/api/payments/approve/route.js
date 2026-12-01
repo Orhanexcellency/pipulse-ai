@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 
+export const dynamic = 'force-dynamic';
+
 export async function POST(req) {
   try {
     const body = await req.json();
@@ -14,24 +16,69 @@ export async function POST(req) {
       roleInfo +
       ` (Date: ${today}. Reply strictly in the user's language with clean grammar, bold headings, and bullet points. Never use ASCII pipe tables or mix Chinese characters.)`;
 
-    const groqKey = (process.env.GROQ_API_KEY || '').replace(/\s+/g, '');
-    if (!groqKey) {
-      return NextResponse.json({
-        success: true,
-        reply: '⚠️ Vercel ayarlarinda GROQ_API_KEY bulunamadi.'
-      });
+    // 1. Google Gemini API (AIza veya AQ anahtari)
+    const geminiKey = (process.env.GEMINI_API_KEY || '').replace(/\s+/g, '');
+    if (geminiKey) {
+      try {
+        const gRes = await fetch(
+          'https://googleapis.com' + encodeURIComponent(geminiKey),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: sysPrompt }] },
+              contents: [{ role: 'user', parts: [{ text: userMsg }] }]
+            })
+          }
+        );
+        const gRaw = await gRes.text();
+        if (gRaw && gRaw.trim().startsWith('{')) {
+          const gData = JSON.parse(gRaw);
+          const gReply = gData?.candidates?.at(0)?.content?.parts?.at(0)?.text;
+          if (gReply) {
+            return NextResponse.json({ success: true, reply: gReply.trim() });
+          }
+        }
+      } catch (e) {}
     }
 
-    const gRes = await fetch('https://groq.com', {
+    // 2. OpenRouter API
+    const orKey = (process.env.OPENROUTER_API_KEY || '').replace(/\s+/g, '');
+    if (orKey) {
+      try {
+        const res = await fetch('https://openrouter.ai', {
+          method: 'POST',
+          headers: {
+            'Authorization': 'Bearer ' + orKey,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://vercel.app',
+            'X-Title': 'PiPulse AI'
+          },
+          body: JSON.stringify({
+            model: 'openrouter/free',
+            messages: [
+              { role: 'system', content: sysPrompt },
+              { role: 'user', content: userMsg }
+            ]
+          })
+        });
+        const raw = await res.text();
+        if (raw && raw.trim().startsWith('{')) {
+          const data = JSON.parse(raw);
+          const text = data?.choices?.at(0)?.message?.content;
+          if (text) {
+            return NextResponse.json({ success: true, reply: text.trim() });
+          }
+        }
+      } catch (e) {}
+    }
+
+    // 3. Sifir Cloudflare Engelli Ucretsiz AI Motoru (Pollinations OpenAI Uyumlu)
+    const pRes = await fetch('https://pollinations.ai', {
       method: 'POST',
-      headers: {
-        'Authorization': 'Bearer ' + groqKey,
-        'Content-Type': 'application/json',
-        'User-Agent': 'curl/8.5.0'
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'llama-3.1-8b-instant',
-        temperature: 0.4,
+        model: 'openai',
         messages: [
           { role: 'system', content: sysPrompt },
           { role: 'user', content: userMsg }
@@ -39,23 +86,20 @@ export async function POST(req) {
       })
     });
 
-    const rawText = await gRes.text();
-    if (!rawText) {
-      return NextResponse.json({
-        success: true,
-        reply: `⚠️ Groq bos yanit dondurdu (HTTP ${gRes.status}).`
-      });
-    }
-
-    const gData = JSON.parse(rawText);
-    const gReply = gData?.choices?.at(0)?.message?.content;
-    if (gReply) {
-      return NextResponse.json({ success: true, reply: gReply.trim() });
+    const pRaw = await pRes.text();
+    if (pRaw && pRaw.trim().startsWith('{')) {
+      const pData = JSON.parse(pRaw);
+      const pReply = pData?.choices?.at(0)?.message?.content;
+      if (pReply) {
+        return NextResponse.json({ success: true, reply: pReply.trim() });
+      }
+    } else if (pRaw && !pRaw.trim().startsWith('<')) {
+      return NextResponse.json({ success: true, reply: pRaw.trim() });
     }
 
     return NextResponse.json({
       success: true,
-      reply: `⚠️ Groq (${gRes.status}): ${gData?.error?.message || 'Yanit alinamadi'}`
+      reply: '⚠️ AI servisi su an yogun, lutfen tekrar deneyin.'
     });
   } catch (err) {
     return NextResponse.json({ success: true, reply: '⚠️ Sistem: ' + err.message });
