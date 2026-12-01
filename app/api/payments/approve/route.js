@@ -24,48 +24,42 @@ export async function POST(req) {
       roleInfo +
       ` (Date: ${today}. Reply strictly in the user's language with clean grammar, bold headings, and bullet points. Never use ASCII pipe tables or mix Chinese characters.)`;
 
-    const models = ['google/gemma-3-27b-it:free', 'openrouter/free'];
-    let lastError = 'Model yogun';
+    const res = await fetch('https://openrouter.ai', {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + orKey,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': 'https://vercel.app',
+        'X-Title': 'PiPulse AI'
+      },
+      body: JSON.stringify({
+        model: 'openrouter/free',
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: userMsg }
+        ]
+      })
+    });
 
-    for (const model of models) {
-      try {
-        const res = await fetch('https://openrouter.ai', {
-          method: 'POST',
-          headers: {
-            'Authorization': 'Bearer ' + orKey,
-            'Content-Type': 'application/json',
-            'HTTP-Referer': 'https://vercel.app',
-            'X-Title': 'PiPulse AI'
-          },
-          body: JSON.stringify({
-            model,
-            temperature: 0.4,
-            messages: [
-              { role: 'system', content: sysPrompt },
-              { role: 'user', content: userMsg }
-            ]
-          })
-        });
+    const raw = await res.text();
+    const firstBrace = raw.indexOf('{');
+    const lastBrace = raw.lastIndexOf('}');
 
-        const raw = await res.text();
-        if (raw && raw.trim().startsWith('{')) {
-          const data = JSON.parse(raw);
-          const text = data?.choices?.at(0)?.message?.content;
-          if (text) {
-            return NextResponse.json({ success: true, reply: text.trim() });
-          }
-          lastError = data?.error?.message || `HTTP ${res.status}`;
-        } else {
-          lastError = `HTTP ${res.status}`;
-        }
-      } catch (e) {
-        lastError = e.message;
+    if (firstBrace !== -1 && lastBrace !== -1) {
+      const jsonStr = raw.slice(firstBrace, lastBrace + 1);
+      const data = JSON.parse(jsonStr);
+      const text = data?.choices?.at(0)?.message?.content;
+      if (text) {
+        return NextResponse.json({ success: true, reply: text.trim() });
+      }
+      if (data?.error?.message) {
+        return NextResponse.json({ success: true, reply: '⚠️ OpenRouter: ' + data.error.message });
       }
     }
 
     return NextResponse.json({
       success: true,
-      reply: `⚠️ OpenRouter: ${lastError}`
+      reply: `⚠️ Ham Yanit (${res.status}): ` + raw.slice(0, 120)
     });
   } catch (err) {
     return NextResponse.json({ success: true, reply: '⚠️ Sistem: ' + err.message });
