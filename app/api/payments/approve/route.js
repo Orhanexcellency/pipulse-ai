@@ -26,7 +26,8 @@ export async function POST(req) {
       method: 'POST',
       headers: {
         'Authorization': 'Bearer ' + groqKey,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'User-Agent': 'curl/8.5.0'
       },
       body: JSON.stringify({
         model: 'llama-3.1-8b-instant',
@@ -38,7 +39,15 @@ export async function POST(req) {
       })
     });
 
-    const gData = await gRes.json();
+    const rawText = await gRes.text();
+    if (!rawText) {
+      return NextResponse.json({
+        success: true,
+        reply: `⚠️ Groq bos yanit dondurdu (HTTP ${gRes.status}).`
+      });
+    }
+
+    const gData = JSON.parse(rawText);
     const gReply = gData?.choices?.at(0)?.message?.content;
     if (gReply) {
       return NextResponse.json({ success: true, reply: gReply.trim() });
