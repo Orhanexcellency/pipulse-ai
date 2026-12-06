@@ -15,24 +15,27 @@ export async function POST(req) {
     const sysPrompt = (body.systemPrompt || 'You are a helpful AI specialist on PulseAI.') +
       ` (Date: ${today}. Reply strictly in the user's language with clean grammar, bold headings, and bullet points. Never use ASCII pipe tables or mix Chinese characters.)`;
 
-    const res = await fetch('https://cohere.com', {
+    const res = await fetch('https://cohere.ai', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${cohereKey}`,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'Accept': 'application/json'
       },
       body: JSON.stringify({
-        model: 'command-a-03-2025',
-        messages: [
-          { role: 'system', content: sysPrompt },
-          { role: 'user', content: userMsg }
-        ]
+        model: 'command-r-plus',
+        preamble: sysPrompt,
+        message: userMsg
       })
     });
 
-    const data = await res.json();
-    const text = data?.message?.content?.[0]?.text;
-    if (text) return NextResponse.json({ success: true, reply: text.trim() });
+    const raw = await res.text();
+    if (!raw.trim().startsWith('{')) {
+      return NextResponse.json({ success: true, reply: `⚠️ Cohere HTML (${res.status}): Uç nokta yanıt vermedi.` });
+    }
+
+    const data = JSON.parse(raw);
+    if (data?.text) return NextResponse.json({ success: true, reply: data.text.trim() });
 
     return NextResponse.json({ success: true, reply: `⚠️ Cohere (${res.status}): ${data?.message || 'Hata'}` });
   } catch (err) {
